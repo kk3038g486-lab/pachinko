@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>完全版</title>
+
+<style>
+body { background:#111;color:white;font-family:sans-serif;margin:0;text-align:center;}
+
+#spec{position:fixed;top:10px;left:10px;font-size:14px;}
+#info{position:fixed;top:10px;right:10px;text-align:right;}
+
+#reel{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);font-size:90px;}
+#center{position:fixed;top:60%;left:50%;transform:translateX(-50%);font-size:40px;}
+
+#stock{position:fixed;bottom:120px;left:50%;transform:translateX(-50%);}
+.stockBall{width:28px;height:28px;border-radius:50%;display:inline-block;margin:5px;}
+
+.glow{box-shadow:0 0 20px red;}
+
+#push{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);font-size:40px;padding:20px 80px;}
+#handle{position:fixed;bottom:20px;right:20px;width:80px;height:80px;background:#555;border-radius:50%;display:flex;align-items:center;justify-content:center;}
+
+#rushCount{position:fixed;top:5%;left:50%;transform:translateX(-50%);font-size:35px;}
+#pt{position:fixed;bottom:20px;left:20px;font-size:25px;}
+
+#big{position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);font-size:80px;display:none;}
+</style>
+</head>
+
+<body>
+
+<div id="spec">
+初当たり1/129<br>
+先バレ1/77<br>
+ラッシュ1/99
+</div>
+
+<div id="info">
+回転:<span id="spin">0</span><br>
+<span id="history"></span>
+</div>
+
+<div id="rushCount"></div>
+<div id="pt">0 pt</div>
+
+<div id="stock"></div>
+<div id="reel">---</div>
+<div id="center"></div>
+
+<button id="push">PUSH</button>
+<div id="handle">HOLD</div>
+
+<div id="big"></div>
+
+<!-- 音 -->
+<audio id="bgm" src="bgm_normal.mp3" loop></audio>
+<audio id="pre" src="se_pre.mp3"></audio>
+<audio id="confirm" src="se_confirm.mp3"></audio>
+<audio id="se300" src="se_300.mp3"></audio>
+<audio id="se1500" src="se_1500.mp3"></audio>
+<audio id="se3000" src="se_3000.mp3"></audio>
+<audio id="ekidona" src="se_ekidona.mp3"></audio>
+<audio id="chWin" src="se_challenge_win.mp3"></audio>
+
+<script>
+
+/* ===== DOM ===== */
+const stockDiv=document.getElementById("stock");
+const reel=document.getElementById("reel");
+const center=document.getElementById("center");
+const push=document.getElementById("push");
+const handle=document.getElementById("handle");
+const spinEl=document.getElementById("spin");
+const historyEl=document.getElementById("history");
+
+/* ===== 音 ===== */
+function play(id){
+  const a=document.getElementById(id);
+  if(!a)return;
+  a.currentTime=0;
+  a.play().catch(()=>{});
+}
+
+/* ===== BGM（最初の操作で確実に起動）===== */
+let bgmStarted=false;
+function startBGM(){
+  if(bgmStarted)return;
+  const bgm=document.getElementById("bgm");
+  bgm.volume=0.5;
+  bgm.play().then(()=>bgmStarted=true).catch(()=>{});
+}
+document.addEventListener("click",startBGM,{once:true});
+document.addEventListener("keydown",startBGM,{once:true});
+
+/* ===== 状態 ===== */
+let stock=[];
+let spin=0;
+let history=[];
+let state="normal";
+let preWait=false;
+let chPhase=0,chRate=0;
+let rushLeft=0,pt=0,stop=false;
+
+/* ===== 図柄 ===== */
+const sym=["7","3","1","★"];
+function spinNormal(){
+ let a=sym[Math.floor(Math.random()*4)];
+ let b=sym[Math.floor(Math.random()*4)];
+ let c=sym[Math.floor(Math.random()*4)];
+ if(a===b&&b===c)c="★";
+ reel.innerText=a+" "+b+" "+c;
+}
+function hit(){reel.innerText="7 7 7";}
+
+/* ===== 保留 ===== */
+function addStock(){
+ if(stock.length>=5)return;
+
+ let obj={pre:false,hit:false};
+
+ if(state==="normal"){
+  obj.pre=Math.random()<1/77;
+ }
+
+ if(state==="rush"){
+  obj.hit=Math.random()<1/99;
+  if(obj.hit){
+    obj.pre=true;
+    play("pre");
+    push.classList.add("glow");
+  }
+ }
+
+ if(obj.pre && state==="normal"){
+  play("pre");
+  push.classList.add("glow");
+ }
+
+ stock.push(obj);
+ draw();
+}
+
+function draw(){
+ stockDiv.innerHTML=stock.map(s=>
+ `<div class="stockBall" style="${s.pre?'background:red':'background:white'}"></div>`
+ ).join("");
+}
+
+/* ===== ハンドル ===== */
+let t;
+function startH(){if(!t)t=setInterval(addStock,600);}
+function stopH(){clearInterval(t);t=null;}
+
+handle.onmousedown=startH;
+handle.onmouseup=stopH;
+handle.onmouseleave=stopH;
+
+document.addEventListener("keydown",e=>{
+ if(e.code==="Enter")startH();
+ if(e.code==="Space"){e.preventDefault();push.click();}
+});
+document.addEventListener("keyup",e=>{
+ if(e.code==="Enter")stopH();
+});
+
+/* ===== 通常 ===== */
+function normalStep(){
+ if(preWait||state!=="normal")return;
+ if(stock.length===0)return;
+
+ let s=stock.shift();
+ draw();
+
+ spin++;spinEl.innerText=spin;
+
+ if(s.pre){
+  preWait=true;
+  center.innerText="PUSH！";
+ }else{
+  spinNormal();
+ }
+}
+
+/* ===== PUSH ===== */
+push.onclick=()=>{
+
+ if(preWait){
+
+  push.classList.remove("glow");
+
+  if(Math.random()<0.6){
+
+   hit();
+   play("confirm");
+
+   let saved=spin;
+   spin=0;
+
+   setTimeout(()=>startChallenge(saved),800);
+
+  }else{
+   center.innerText="ハズレ";
+   setTimeout(()=>center.innerText="",800);
+  }
+
+  preWait=false;
+  return;
+ }
+
+ if(state==="challenge")challenge();
+};
+
+/* ===== チャレンジ ===== */
+function startChallenge(s){
+ state="challenge";
+ window.last=s;
+ chPhase=0;
+ center.innerHTML="ラッシュ突入チャレンジ！<br>PUSH！";
+}
+
+function challenge(){
+
+ if(chPhase===0){
+  let rates=[15,20,40,65,80];
+  let i=Math.floor(Math.random()*5);
+  chRate=rates[i]/100;
+
+  center.innerText=rates[i]+"%";
+  play("ekidona");
+
+  chPhase=1;
+ }else{
+
+  if(Math.random()<chRate){
+   center.innerText="成功！";
+   play("chWin");
+   setTimeout(startRush,800);
+  }else{
+   center.innerText="失敗";
+   history.unshift(`${window.last}回転 単発`);
+   updateHistory();
+   setTimeout(()=>{state="normal";center.innerText="";},800);
+  }
+
+  chPhase=0;
+ }
+}
+
+/* ===== ラッシュ ===== */
+function startRush(){
+ state="rush";
+ rushLeft=144;
+ pt=0;
+ center.innerText="RUSH";
+}
+
+function rushStep(){
+
+ if(stop||state!=="rush")return;
+ if(stock.length===0)return;
+
+ let s=stock.shift();
+ draw();
+
+ rushLeft--;
+ document.getElementById("rushCount").innerText="残り "+rushLeft;
+ document.getElementById("pt").innerText=pt+" pt";
+
+ if(s.hit){
+
+  stop=true;
+
+  setTimeout(()=>{
+
+   hit();
+
+   let p=[300,1500,3000][Math.floor(Math.random()*3)];
+   pt+=p;
+
+   play("confirm");
+   if(p===300)play("se300");
+   if(p===1500)play("se1500");
+   if(p===3000)play("se3000");
+
+   let big=document.getElementById("big");
+   big.innerText=p+" pt";
+   big.style.display="block";
+
+   rushLeft=144;
+
+   setTimeout(()=>{
+    big.style.display="none";
+    stop=false;
+   },2500);
+
+  },300);
+
+ }else{
+  spinNormal();
+ }
+
+ if(rushLeft<=0){
+  state="normal";
+  center.innerText="終了";
+ }
+}
+
+/* ===== 履歴 ===== */
+function updateHistory(){
+ historyEl.innerHTML=history.slice(0,5).join("<br>");
+}
+
+/* ===== ループ ===== */
+setInterval(()=>{
+ normalStep();
+ rushStep();
+},1000);
+
+</script>
+
+</body>
+</html>
